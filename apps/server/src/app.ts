@@ -583,7 +583,7 @@ async function exploreProjectUrl(applicationUrl: string): Promise<string> {
   const pageTexts: string[] = [];
 
   try {
-    const browser = await chromium.launch({ headless: false });
+    const browser = await chromium.launch({ headless: process.env.PLAYWRIGHT_HEADLESS !== 'false' });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
 
     const collectPageSnapshot = async () => {
@@ -988,7 +988,7 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
       }
 
       const headedFlag = process.env.PLAYWRIGHT_HEADLESS === 'true' ? '' : ' --headed';
-      const fileCommand = `npx playwright test "${fileRelativePath}" --config playwright.config.ts --reporter=line,allure-playwright --workers=1${headedFlag}`;
+      const fileCommand = `./node_modules/.bin/playwright test "${fileRelativePath}" --config playwright.config.ts --reporter=line,allure-playwright --workers=1${headedFlag}`;
 
       updateExecutionJob(project.id, (current) => ({
         ...current,
@@ -1064,7 +1064,7 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
         status: item.status,
         output: item.output || 'Test completed successfully.',
         executedAt: new Date().toISOString(),
-        durationMs: 1700
+        durationMs: item.durationMs ?? 0
       }))
     };
 

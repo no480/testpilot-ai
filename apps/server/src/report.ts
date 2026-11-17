@@ -58,6 +58,7 @@ export type ProjectReportBundle = {
     passed: number;
     failed: number;
     skipped: number;
+    notRun: number;
     generatedAt: string;
     browser: string;
   };
@@ -203,7 +204,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
 
         const executedAt = latestCase?.executedAt ?? project.lastExecution?.generatedAt ?? new Date().toISOString();
         const output = latestCase?.output ?? project.lastExecution?.output ?? 'No execution output available yet.';
-        const durationMs = typeof latestCase?.durationMs === 'number' ? latestCase.durationMs : Math.max(120, (index + 1) * 1700);
+        const durationMs = typeof latestCase?.durationMs === 'number' ? latestCase.durationMs : 0;
         const stepsPerformed = Array.isArray(testCase.steps)
           ? testCase.steps.map((step) => String(step)).join(' | ')
           : 'No steps recorded';
@@ -262,7 +263,8 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
     total: rows.length,
     passed: rows.filter((row) => row.status === 'Passed').length,
     failed: rows.filter((row) => row.status === 'Failed').length,
-    skipped: rows.filter((row) => row.status === 'Skipped' || row.status === 'Not run').length,
+    skipped: rows.filter((row) => row.status === 'Skipped').length,
+    notRun: rows.filter((row) => row.status === 'Not run').length,
     generatedAt: project.lastExecution?.generatedAt ?? new Date().toISOString(),
     browser: project.browser
   };
@@ -371,7 +373,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
         <p>Application URL: ${project.applicationUrl}</p>
         <p>Browser: ${project.browser}</p>
         <p>Generated: ${new Date(summary.generatedAt).toLocaleString()}</p>
-        <p>Summary: ${summary.total} total • ${summary.passed} passed • ${summary.failed} failed • ${summary.skipped} skipped</p>
+        <p>Summary: ${summary.total} total • ${summary.passed} passed • ${summary.failed} failed • ${summary.skipped} skipped • ${summary.notRun} not run</p>
         <table>
           <thead>
             <tr>

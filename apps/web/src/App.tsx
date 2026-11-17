@@ -608,7 +608,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
       const demoProject = data.project as Project;
       setProjects((current) => [demoProject, ...current.filter((project) => project.id !== demoProject.id)]);
       setSelectedProjectId(demoProject.id);
-      setActionNote('Public demo project selected — it uses a server-owned Playwright test on the OrangeHRM demo site. Click Run Tests to execute it live without any token.');
+      setActionNote('Public demo project selected ï¿½ it uses a server-owned Playwright test on the OrangeHRM demo site. Click Run Tests to execute it live without any token.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to prepare the public demo');
     } finally {
@@ -706,7 +706,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                     status: item.status,
                     output: item.output || 'Test completed successfully.',
                     executedAt: new Date().toISOString(),
-                    durationMs: 1700
+                    durationMs: item.durationMs ?? 0
                   }))
                 }
               }
@@ -1231,7 +1231,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
               />
               <span className="field-hint">
                 {aiConfig.provider === 'gemini' && aiConfig.hasServerKey && !aiConfig.apiKey.trim()
-                  ? 'No key needed here — the server has a default Gemini key configured.'
+                  ? 'No key needed here ï¿½ the server has a default Gemini key configured.'
                   : 'Kept only in this browser tab (session storage) and sent only with AI requests. Never saved on the server.'}
               </span>
             </label>
@@ -1262,7 +1262,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                   placeholder="https://api.openai.com/v1"
                 />
                 <span className="field-hint">
-                  For OpenAI-compatible services such as OpenRouter, Groq or Mistral. Must be a public URL — internal and private network addresses are blocked.
+                  For OpenAI-compatible services such as OpenRouter, Groq or Mistral. Must be a public URL ï¿½ internal and private network addresses are blocked.
                 </span>
               </label>
             ) : null}
@@ -1470,7 +1470,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
         {selectedCase && selectedProject ? (
           <section className="panel detail-panel">
             <div className="panel-header detail-header">
-              <h2>{selectedCase.testCaseId} — {selectedCase.title}</h2>
+              <h2>{selectedCase.testCaseId} ï¿½ {selectedCase.title}</h2>
               <div className="inline-actions">
                 <button type="button" className="secondary-button" onClick={handleApproveCase} disabled={isBusy}>
                   {isBusy ? <span className="btn-spinner" /> : null}Approve
@@ -1681,7 +1681,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                       >
                         {isBusy ? <span className="btn-spinner" /> : null} Run Public Demo
                       </button>
-                      <p className="field-hint">Server-owned OrangeHRM login test — real execution, no token required (rate-limited).</p>
+                      <p className="field-hint">Server-owned OrangeHRM login test ï¿½ real execution, no token required (rate-limited).</p>
                     </div></>
                   ) : (
                     <><div className="ai-config-actions">

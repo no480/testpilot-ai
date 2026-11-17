@@ -107,7 +107,8 @@ test('generateProjectReport reflects only the latest executed test cases in the 
   assert.equal(report.summary.total, 5);
   assert.equal(report.summary.passed, 2);
   assert.equal(report.summary.failed, 1);
-  assert.equal(report.summary.skipped, 2);
+  assert.equal(report.summary.skipped, 0);
+  assert.equal(report.summary.notRun, 2);
   assert.equal(report.rows[0].status, 'Passed');
   assert.equal(report.rows[1].status, 'Failed');
   assert.equal(report.rows[2].status, 'Passed');
