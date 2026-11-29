@@ -31,7 +31,15 @@ test('generateProjectReport creates summary rows and HTML report content', async
       success: false,
       exitCode: 1,
       output: 'locator.click: Timeout 10000ms exceeded',
-      generatedAt: new Date().toISOString()
+      generatedAt: new Date().toISOString(),
+      cases: [{
+        id: 'TC001',
+        title: 'Login with valid credentials',
+        status: 'failed',
+        output: 'locator.click: Timeout 10000ms exceeded',
+        executedAt: new Date().toISOString(),
+        durationMs: 1250
+      }]
     },
     generatedFiles: [],
     healingHistory: []
@@ -114,4 +122,34 @@ test('generateProjectReport reflects only the latest executed test cases in the 
   assert.equal(report.rows[2].status, 'Passed');
   assert.equal(report.rows[3].status, 'Not run');
   assert.equal(report.rows[4].status, 'Not run');
+});
+
+test('generateProjectReport marks timed-out execution records accurately', () => {
+  const executedAt = new Date().toISOString();
+  const report = generateProjectReport({
+    id: 'project-timeout',
+    name: 'Timeout demo',
+    applicationUrl: 'https://example.com',
+    browser: 'Chromium',
+    testCases: [{ testCaseId: 'TC001', title: 'Login', status: 'Approved' }],
+    lastExecution: {
+      success: false,
+      exitCode: 1,
+      output: 'TIMED OUT after 120s',
+      generatedAt: executedAt,
+      cases: [{
+        id: 'TC001',
+        title: 'Login',
+        status: 'timed-out',
+        output: 'TIMED OUT after 120s',
+        executedAt,
+        durationMs: 120000
+      }]
+    } as any,
+    generatedFiles: [],
+    healingHistory: []
+  }, 'c:/AI Test/apps/server');
+
+  assert.equal(report.rows[0].status, 'Timed Out');
+  assert.equal(report.summary.timedOut, 1);
 });

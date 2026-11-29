@@ -16,10 +16,10 @@ type ExecutionResult = {
   cases?: Array<{
     id: string;
     title: string;
-    status: 'queued' | 'running' | 'passed' | 'failed';
+    status: 'queued' | 'running' | 'passed' | 'failed' | 'timed-out';
     output: string;
     executedAt: string;
-    durationMs?: number;
+    durationMs: number;
   }>;
 };
 
@@ -50,15 +50,20 @@ type TestCase = {
 
 type ExecutionItem = {
   id: string;
+  testCaseId?: string;
   title: string;
-  status: 'queued' | 'running' | 'passed' | 'failed';
+  status: 'queued' | 'running' | 'passed' | 'failed' | 'timed-out';
   output: string;
+  durationMs: number;
+  startedAt?: string;
+  completedAt?: string;
+  failureReason?: string;
 };
 
 type ReportRow = {
   testCaseId: string;
   title: string;
-  status: 'Passed' | 'Failed' | 'Skipped' | 'Not run';
+  status: 'Passed' | 'Failed' | 'Skipped' | 'Not run' | 'Timed Out';
   durationMs: number;
   browser: string;
   executedAt: string;
@@ -68,6 +73,7 @@ type ReportRow = {
   expectedResult: string;
   actualResult: string;
   testData: string;
+  failureReason?: string;
   screenshot?: string | null;
 };
 
@@ -204,6 +210,16 @@ export default function App() {
     output: ''
   });
   const [reportRows, setReportRows] = useState<ReportRow[]>([]);
+  const [reportSummary, setReportSummary] = useState({
+    total: 0,
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    notRun: 0,
+    timedOut: 0,
+    generatedAt: '',
+    browser: ''
+  });
   const [nextActionNote, setNextActionNote] = useState('Select a case, run the suite, and then review the execution table below.');
   const [repairStatus, setRepairStatus] = useState({
     isApplying: false,
@@ -276,6 +292,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
         const data = await response.json();
         if (response.ok) {
           setReportRows(Array.isArray(data.reportRows) ? data.reportRows : []);
+          if (data.summary) setReportSummary(data.summary);
         }
       } catch {
         setReportRows([]);
@@ -629,7 +646,8 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
         id: file.id,
         title: file.fileName.replace(/\.spec\.ts$/i, ''),
         status: 'queued',
-        output: 'Waiting to run...'
+        output: 'Waiting to run...',
+        durationMs: 0
       })),
       output: 'Starting Playwright execution...'
     });
@@ -649,12 +667,14 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
       const jobId = data.jobId ?? 'current';
       let finalStatus = 'running';
       let finalOutput = '';
+      let latestItems: ExecutionItem[] = [];
       const pollStartedAt = Date.now();
 
       const pollStatus = async () => {
         const statusResponse = await fetch(`${API_URL}/projects/${selectedProject.id}/run-tests/status?jobId=${jobId}`);
         const statusData = await statusResponse.json();
-        const nextItems = Array.isArray(statusData.items) ? statusData.items : [];
+        const nextItems: ExecutionItem[] = Array.isArray(statusData.items) ? statusData.items : [];
+        latestItems = nextItems;
         const nextStatus = statusData.status ?? 'running';
         finalOutput = statusData.output ?? '';
 
@@ -688,6 +708,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
       const reportData = await reportResponse.json();
       if (reportResponse.ok) {
         setReportRows(Array.isArray(reportData.reportRows) ? reportData.reportRows : []);
+        if (reportData.summary) setReportSummary(reportData.summary);
       }
 
       setProjects((current) =>
@@ -700,12 +721,12 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                   exitCode: finalStatus === 'failed' ? 1 : 0,
                   output: finalOutput || String(data.output ?? ''),
                   generatedAt: new Date().toISOString(),
-                  cases: (executionStatus.items ?? []).map((item) => ({
-                    id: item.id,
+                  cases: latestItems.map((item) => ({
+                    id: item.testCaseId ?? item.id,
                     title: item.title,
                     status: item.status,
                     output: item.output || 'Test completed successfully.',
-                    executedAt: new Date().toISOString(),
+                    executedAt: item.completedAt ?? new Date().toISOString(),
                     durationMs: item.durationMs ?? 0
                   }))
                 }
@@ -752,6 +773,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
       }
 
       setReportRows(Array.isArray(data.reportRows) ? data.reportRows : []);
+      if (data.summary) setReportSummary(data.summary);
       setNextActionNote('Report generated. Opening in a new tab.');
 
       if (typeof data.html === 'string') {
@@ -1103,7 +1125,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
         <header className="topbar">
           <div>
             <p className="eyebrow">Full roadmap</p>
-            <h1>Project, Planner, Generator & Healing</h1>
+            <h1>Intelligent Test Planning, Automation & Healing</h1>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -1825,6 +1847,8 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                         <th>Test Data</th>
                         <th>Screenshot</th>
                         <th>Executed</th>
+                        <th>Failure Reason</th>
+                        <th>Technical Details</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1847,13 +1871,22 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                             )}
                           </td>
                           <td>{new Date(row.executedAt).toLocaleString()}</td>
+                          <td>{row.failureReason || 'N/A'}</td>
+                          <td>
+                            {row.output ? (
+                              <details>
+                                <summary>View details</summary>
+                                <pre className="technical-details">{row.output}</pre>
+                              </details>
+                            ) : 'N/A'}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <p className="empty-report">Run the suite once to populate the Allure-style execution report table.</p>
+                <p className="empty-report">Run the suite once to populate the execution report table.</p>
               )}
             </section>
           </>

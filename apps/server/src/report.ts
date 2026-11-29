@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 export type ReportRow = {
   testCaseId: string;
   title: string;
-  status: 'Passed' | 'Failed' | 'Skipped' | 'Not run';
+  status: 'Passed' | 'Failed' | 'Skipped' | 'Not run' | 'Timed Out';
   durationMs: number;
   browser: string;
   executedAt: string;
@@ -16,6 +16,7 @@ export type ReportRow = {
   expectedResult: string;
   actualResult: string;
   testData: string;
+  failureReason?: string;
   screenshot?: string | null;
 };
 
@@ -38,7 +39,7 @@ export type ProjectLike = {
     cases?: Array<{
       id: string;
       title: string;
-      status: 'queued' | 'running' | 'passed' | 'failed';
+      status: 'queued' | 'running' | 'passed' | 'failed' | 'timed-out' | 'skipped';
       output: string;
       executedAt: string;
       durationMs?: number;
@@ -59,6 +60,7 @@ export type ProjectReportBundle = {
     failed: number;
     skipped: number;
     notRun: number;
+    timedOut: number;
     generatedAt: string;
     browser: string;
   };
@@ -74,9 +76,9 @@ const escapeHtml = (value: string) => value
 const slugify = (value: string) => value
   .toLowerCase()
   .replace(/[^a-z0-9]+/g, '-')
-  .replace(/^-+|-+$/g, '') || 'allure-report';
+  .replace(/^-+|-+$/g, '') || 'testpilot-report';
 
-const createAllureArchive = (sourceDir: string, archivePath: string) => {
+const createReportArchive = (sourceDir: string, archivePath: string) => {
   if (fs.existsSync(archivePath)) {
     return archivePath;
   }
@@ -101,43 +103,16 @@ const createAllureArchive = (sourceDir: string, archivePath: string) => {
   return archivePath;
 };
 
-const generateActualAllureReport = (projectDir: string, serverDir: string) => {
-  const resultsCandidates = [
-    path.join(serverDir, 'allure-results'),
-    path.join(projectDir, 'allure-results')
-  ];
-
-  const reportDir = path.join(projectDir, 'allure-report');
-  let actualReportPath = path.join(reportDir, 'index.html');
-
-  for (const resultsDir of resultsCandidates) {
-    if (!fs.existsSync(resultsDir)) {
-      continue;
-    }
-
-    try {
-      fs.rmSync(reportDir, { recursive: true, force: true });
-      execSync(`npx allure generate "${resultsDir}" --clean -o "${reportDir}"`, { cwd: serverDir, stdio: 'ignore' });
-      if (fs.existsSync(actualReportPath)) {
-        return actualReportPath;
-      }
-    } catch {
-      // Fall back to the HTML summary when the real Allure bundle is unavailable.
-    }
-  }
-
-  if (fs.existsSync(actualReportPath)) {
-    return actualReportPath;
-  }
-
-  return null;
-};
-
-const findLatestArtifact = (projectDir: string, fileNames: string[]): { filePath: string; mtimeMs: number } | null => {
+const findLatestArtifact = (
+  projectDir: string,
+  serverDir: string,
+  fileNames: string[]
+): { filePath: string; mtimeMs: number } | null => {
   const candidateDirs = [
+    path.join(serverDir, 'test-results'),
     path.join(projectDir, 'test-results'),
-    path.join(projectDir, 'allure-results'),
-    path.join(projectDir, 'allure-report')
+    path.join(projectDir, 'playwright-report'),
+    path.join(projectDir, 'attachments')
   ];
 
   let bestMatch: { filePath: string; mtimeMs: number } | null = null;
@@ -171,7 +146,12 @@ const findLatestArtifact = (projectDir: string, fileNames: string[]): { filePath
   return bestMatch;
 };
 
-const toArtifactUrl = (projectId: string, filePath: string, projectDir: string) => {
+const toArtifactUrl = (projectId: string, filePath: string, projectDir: string, serverDir: string) => {
+  const relativeToServer = path.relative(serverDir, filePath).split(path.sep).join('/');
+  if (!relativeToServer.startsWith('..')) {
+    const safeServerPath = encodeURIComponent(relativeToServer).replace(/%2F/g, '/');
+    return `/api/projects/${projectId}/artifacts/${safeServerPath}`;
+  }
   const relativePath = path.relative(projectDir, filePath).split(path.sep).join('/');
   const safePath = encodeURIComponent(relativePath).replace(/%2F/g, '/');
   return `/api/projects/${projectId}/artifacts/${safePath}`;
@@ -188,19 +168,23 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
         return 'Failed';
       case 'skipped':
         return 'Skipped';
+      case 'timed-out':
+        return 'Timed Out';
       default:
         return 'Not run';
     }
   };
 
   const rows: ReportRow[] = project.testCases.length > 0
-    ? project.testCases.map((testCase, index) => {
-        const latestCase = executionCases[index] ?? null;
-        const status = executionCases.length > 0
-          ? (latestCase ? toReportStatus(latestCase.status) : 'Not run')
-          : project.lastExecution
-            ? (project.lastExecution.success ? 'Passed' : 'Failed')
-            : 'Not run'; // never executed => never claim a pass
+    ? project.testCases.map((testCase) => {
+        const latestCase = executionCases.find((executionCase) =>
+          executionCase.id === testCase.testCaseId
+          || executionCase.title === testCase.title
+          || executionCase.title === `${testCase.testCaseId}-${testCase.title}`
+        ) ?? null;
+        const status = latestCase
+          ? toReportStatus(latestCase.status)
+          : 'Not run';
 
         const executedAt = latestCase?.executedAt ?? project.lastExecution?.generatedAt ?? new Date().toISOString();
         const output = latestCase?.output ?? project.lastExecution?.output ?? 'No execution output available yet.';
@@ -217,9 +201,17 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
           : 'No test data used';
 
         const projectDir = path.join(serverDir, 'generated-tests', project.id);
-        const latestScreenshot = findLatestArtifact(projectDir, ['test-failed', 'failure-screenshot', '.png']);
+        const latestScreenshot = findLatestArtifact(projectDir, serverDir, ['test-failed', 'failure-screenshot', '.png']);
         const artifactPath = latestScreenshot?.filePath ?? null;
-        const screenshot = artifactPath ? toArtifactUrl(project.id, artifactPath, projectDir) : null;
+        const screenshot = artifactPath ? toArtifactUrl(project.id, artifactPath, projectDir, serverDir) : null;
+
+        const failureReason = status === 'Timed Out'
+          ? 'The Playwright process exceeded the execution time limit.'
+          : status === 'Failed'
+            ? (/browserType\.launch|BROWSER_LAUNCH_FAILED|Executable doesn't exist/i.test(output)
+              ? 'Browser launch failed: the Chromium executable is missing or incompatible.'
+              : 'The Playwright assertion or locator failed during execution.')
+            : undefined;
 
         return {
           testCaseId: testCase.testCaseId,
@@ -232,14 +224,17 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
             ? 'Test passed and no locator repair was required.'
             : status === 'Failed'
               ? 'Execution reported a failure; review the locator and apply the repair suggestion.'
-              : status === 'Skipped'
-                ? 'This testcase was not part of the latest execution result.'
-                : 'This testcase was not executed in the latest run.',
+              : status === 'Timed Out'
+                ? 'The execution exceeded the allowed process time.'
+                : status === 'Skipped'
+                  ? 'This testcase was not part of the latest execution result.'
+                  : 'This testcase was not executed in the latest run.',
           output,
           stepsPerformed,
           expectedResult,
           actualResult,
           testData,
+          failureReason,
           screenshot
         };
       })
@@ -265,6 +260,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
     failed: rows.filter((row) => row.status === 'Failed').length,
     skipped: rows.filter((row) => row.status === 'Skipped').length,
     notRun: rows.filter((row) => row.status === 'Not run').length,
+    timedOut: rows.filter((row) => row.status === 'Timed Out').length,
     generatedAt: project.lastExecution?.generatedAt ?? new Date().toISOString(),
     browser: project.browser
   };
@@ -353,7 +349,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <title>${project.name} - Allure Report</title>
+      <title>${project.name} - TestPilot AI Report</title>
       <style>
         :root { color-scheme: dark; }
         body { font-family: Arial, sans-serif; background: #07131f; color: #ebf5ff; margin: 0; padding: 2rem; }
@@ -373,7 +369,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
         <p>Application URL: ${project.applicationUrl}</p>
         <p>Browser: ${project.browser}</p>
         <p>Generated: ${new Date(summary.generatedAt).toLocaleString()}</p>
-        <p>Summary: ${summary.total} total • ${summary.passed} passed • ${summary.failed} failed • ${summary.skipped} skipped • ${summary.notRun} not run</p>
+        <p>Summary: ${summary.total} total • ${summary.passed} passed • ${summary.failed} failed • ${summary.timedOut} timed out • ${summary.skipped} skipped • ${summary.notRun} not run</p>
         <table>
           <thead>
             <tr>
@@ -403,7 +399,7 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
 
   const archiveName = `${slugify(project.name)}-report.zip`;
   const zipPath = path.join(projectDir, archiveName);
-  createAllureArchive(reportDir, zipPath);
+  createReportArchive(reportDir, zipPath);
 
   return { filePath: reportFilePath, zipPath, html, rows, summary };
 }

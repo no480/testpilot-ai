@@ -46,10 +46,10 @@ type ExecutionResult = {
   cases?: Array<{
     id: string;
     title: string;
-    status: 'queued' | 'running' | 'passed' | 'failed';
+    status: 'queued' | 'running' | 'passed' | 'failed' | 'timed-out';
     output: string;
     executedAt: string;
-    durationMs?: number;
+    durationMs: number;
   }>;
 };
 
@@ -65,9 +65,14 @@ type HealingResult = {
 
 type ExecutionItem = {
   id: string;
+  testCaseId?: string;
   title: string;
-  status: 'queued' | 'running' | 'passed' | 'failed';
+  status: 'queued' | 'running' | 'passed' | 'failed' | 'timed-out';
   output: string;
+  durationMs: number;
+  startedAt?: string;
+  completedAt?: string;
+  failureReason?: string;
 };
 
 type ExecutionJob = {
@@ -168,14 +173,18 @@ const ensureDemoProject = (): Project => {
   }
 
   const specPath = path.join(resolveServerDir(), 'generated-tests', PUBLIC_DEMO_PROJECT_ID, 'demo-successful-login.spec.ts');
+  const diskContent = fs.existsSync(specPath) ? fs.readFileSync(specPath, 'utf8') : '';
+  const desiredContent = generatePlaywrightSpec(demoCase, project.name);
   const needsSpec = project.generatedFiles.length === 0
     || project.generatedFiles[0].path !== specPath
-    || !fs.existsSync(specPath);
+    || !fs.existsSync(specPath)
+    || diskContent !== desiredContent
+    || project.generatedFiles[0].content !== desiredContent;
 
   if (needsSpec) {
     const generatedDir = path.dirname(specPath);
     fs.mkdirSync(generatedDir, { recursive: true });
-    const content = generatePlaywrightSpec(demoCase, project.name);
+    const content = desiredContent;
     fs.writeFileSync(specPath, content, 'utf8');
     project.generatedFiles = [{
       id: randomUUID(),
@@ -248,12 +257,19 @@ const createExecutionJob = (project: Project): ExecutionJob => ({
   status: 'queued',
   output: '',
   startedAt: new Date().toISOString(),
-  items: project.generatedFiles.map((file) => ({
-    id: file.id,
-    title: file.fileName.replace(/\.spec\.ts$/i, ''),
-    status: 'queued',
-    output: ''
-  }))
+  items: project.generatedFiles.map((file) => {
+    const testCaseId = file.fileName.match(/^([A-Za-z]+[_-]?\d+)/)?.[1]
+      ?? project.testCases.find((testCase) => file.fileName.includes(testCase.testCaseId))?.testCaseId
+      ?? (project.testCases.length === 1 ? project.testCases[0].testCaseId : undefined);
+    return {
+      id: file.id,
+      testCaseId,
+      title: file.fileName.replace(/\.spec\.ts$/i, ''),
+      status: 'queued',
+      output: '',
+      durationMs: 0
+    };
+  })
 });
 
 const updateExecutionJob = (projectId: string, updater: (job: ExecutionJob) => ExecutionJob) => {
@@ -961,15 +977,6 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
   const runSequentially = async () => {
     const generatedDir = path.join(resolveServerDir(), 'generated-tests', project.id);
     const outputChunks: string[] = [];
-    const rootAllureResultsDir = path.join(resolveServerDir(), 'allure-results');
-    const rootAllureReportDir = path.join(resolveServerDir(), 'allure-report');
-
-    if (fs.existsSync(rootAllureResultsDir)) {
-      fs.rmSync(rootAllureResultsDir, { recursive: true, force: true });
-    }
-    if (fs.existsSync(rootAllureReportDir)) {
-      fs.rmSync(rootAllureReportDir, { recursive: true, force: true });
-    }
 
     for (let index = 0; index < project.generatedFiles.length; index += 1) {
       const file = project.generatedFiles[index];
@@ -988,7 +995,7 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
       }
 
       const headedFlag = process.env.PLAYWRIGHT_HEADLESS === 'true' ? '' : ' --headed';
-      const fileCommand = `./node_modules/.bin/playwright test "${fileRelativePath}" --config playwright.config.ts --reporter=line,allure-playwright --workers=1${headedFlag}`;
+      const fileCommand = `npx playwright test "${fileRelativePath}" --config playwright.config.ts --reporter=line --workers=1${headedFlag}`;
 
       updateExecutionJob(project.id, (current) => ({
         ...current,
@@ -1011,47 +1018,57 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
         outputChunks.push(`## ${file.fileName}\n${nextOutput}`);
 
         // execAsync only resolves on exit code 0, which for Playwright means every test passed.
+        const durationMs = Date.now() - startTime;
         updateExecutionJob(project.id, (current) => ({
           ...current,
           output: outputChunks.join('\n\n'),
           status: 'running',
-          items: current.items.map((item) => item.id === file.id ? { ...item, status: 'passed', output: nextOutput || 'Test completed successfully.' } : item)
+          items: current.items.map((item) => item.id === file.id ? {
+            ...item,
+            status: 'passed',
+            output: nextOutput || 'Test completed successfully.',
+            durationMs,
+            completedAt: new Date().toISOString()
+          } : item)
         }));
       } catch (error) {
         const err = error as { stdout?: string; stderr?: string; code?: number; killed?: boolean };
+        const durationMs = Date.now() - startTime;
         const baseOutput = `${err.stdout ?? ''}${err.stderr ? `\n${err.stderr}` : ''}`.trim() || 'Playwright execution failed.';
-        const nextOutput = err.killed
+        const isTimedOut = Boolean(err.killed) || /TIMED OUT after 120s|Execution timed out|process timeout/i.test(baseOutput);
+        const isBrowserLaunchFailure = /browserType\.launch|Executable doesn't exist|chromium_headless_shell|cannot find browser/i.test(baseOutput);
+        const itemStatus = isTimedOut ? 'timed-out' : 'failed';
+        const failureReason = isBrowserLaunchFailure
+          ? 'Browser launch failed. The Playwright browser executable is missing or does not match the installed package.'
+          : isTimedOut
+            ? 'The Playwright process exceeded its 120-second execution limit.'
+            : 'A Playwright assertion, locator, navigation, or process error occurred.';
+        const nextOutput = isTimedOut
           ? `TIMED OUT after 120s and was stopped.\n${baseOutput}`
-          : baseOutput;
+          : isBrowserLaunchFailure
+            ? `BROWSER_LAUNCH_FAILED\n${baseOutput}`
+            : baseOutput;
         outputChunks.push(`## ${file.fileName}\n${nextOutput}`);
 
         updateExecutionJob(project.id, (current) => ({
           ...current,
-          status: 'running', // only finalization marks the job terminal, so pollers never stop early
+          status: 'running',
           output: outputChunks.join('\n\n'),
           items: current.items.map((item) => item.id === file.id ? {
             ...item,
-            status: 'failed',
-            output: nextOutput
+            status: itemStatus,
+            output: nextOutput,
+            durationMs,
+            completedAt: new Date().toISOString(),
+            failureReason
           } : item)
         }));
       }
     }
 
     const finalJob = executionJobs.get(project.id);
-    const hasFailures = (finalJob?.items ?? []).some((item) => item.status === 'failed');
+    const hasFailures = (finalJob?.items ?? []).some((item) => item.status === 'failed' || item.status === 'timed-out');
     const finalOutput = finalJob?.output || 'No execution output.';
-
-    try {
-      const projectReportDir = path.join(resolveServerDir(), 'generated-tests', project.id, 'allure-report');
-      const resultsDir = path.join(resolveServerDir(), 'allure-results');
-      if (fs.existsSync(resultsDir)) {
-        fs.rmSync(projectReportDir, { recursive: true, force: true });
-        await execAsync(`npx allure generate "${resultsDir}" --clean -o "${projectReportDir}"`, { cwd: resolveServerDir() });
-      }
-    } catch {
-      // Keep the execution result available even if the Allure CLI cannot build the report.
-    }
 
     const result: ExecutionResult = {
       success: !hasFailures,
@@ -1059,11 +1076,11 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
       output: finalOutput,
       generatedAt: new Date().toISOString(),
       cases: (finalJob?.items ?? []).map((item) => ({
-        id: item.id,
+        id: item.testCaseId ?? item.id,
         title: item.title,
         status: item.status,
         output: item.output || 'Test completed successfully.',
-        executedAt: new Date().toISOString(),
+        executedAt: item.completedAt ?? new Date().toISOString(),
         durationMs: item.durationMs ?? 0
       }))
     };
@@ -1147,9 +1164,16 @@ app.get('/api/projects/:projectId/artifacts/*', (req, res) => {
   const artifactParam = ((req.params as Record<string, string | string[]>)['0']) ?? '';
   const relativeArtifact = decodeURIComponent(Array.isArray(artifactParam) ? artifactParam.join('/') : artifactParam).replace(/^\/+/, '');
   const projectDir = path.join(resolveServerDir(), 'generated-tests', project.id);
-  const requestedPath = path.resolve(projectDir, relativeArtifact);
+  const serverDir = resolveServerDir();
+  const requestedPath = relativeArtifact.startsWith('test-results/')
+    ? path.resolve(serverDir, relativeArtifact)
+    : path.resolve(projectDir, relativeArtifact);
 
-  if (!requestedPath.startsWith(projectDir)) {
+  const allowedBase = relativeArtifact.startsWith('test-results/')
+    ? path.resolve(serverDir, 'test-results')
+    : projectDir;
+
+  if (!requestedPath.startsWith(allowedBase)) {
     res.status(400).json({ error: 'Invalid artifact path' });
     return;
   }
@@ -1171,7 +1195,7 @@ app.post('/api/projects/:projectId/reports/generate', (req, res) => {
   }
 
   if (!project.lastExecution && project.generatedFiles.length === 0) {
-    res.status(400).json({ error: 'Run a test suite before generating an Allure report.' });
+    res.status(400).json({ error: 'Run a test suite before generating the HTML report.' });
     return;
   }
 
@@ -1258,8 +1282,8 @@ app.get('/api/projects/:projectId/reports/download', (req, res) => {
 
   const finalDownloadPath = fs.existsSync(bundle.zipPath) ? bundle.zipPath : bundle.filePath;
   const fileName = fs.existsSync(bundle.zipPath)
-    ? `${slugify(project.name)}-allure-report.zip`
-    : `${slugify(project.name)}-allure-report.html`;
+    ? `${slugify(project.name)}-testpilot-report.zip`
+    : `${slugify(project.name)}-testpilot-report.html`;
 
   res.download(finalDownloadPath, fileName);
 });
@@ -1296,32 +1320,38 @@ app.post('/api/projects/:projectId/heal/apply', (req, res) => {
   }
 
   let appliedCount = 0;
+  let writeFailure = '';
 
   project.generatedFiles = project.generatedFiles.map((file) => {
     const nextContent = file.content.replace(latestHealing.originalLocator, latestHealing.candidateReplacement);
+    if (nextContent === file.content) return file;
 
-    if (nextContent === file.content) {
+    if (!/^[A-Za-z0-9._\/-]+$/.test(file.fileName) || !file.path) {
+      writeFailure = 'The generated file path or name is unsafe or unavailable.';
       return file;
     }
 
-    appliedCount += 1;
-
-    // Persist the repair to the on-disk spec so a rerun genuinely executes the repaired test.
-    if (/^[A-Za-z0-9._\/-]+$/.test(file.fileName) && file.path) {
-      try {
-        fs.mkdirSync(path.dirname(file.path), { recursive: true });
-        fs.writeFileSync(file.path, nextContent, 'utf8');
-      } catch (writeError) {
-        console.error('[heal] Failed to write the repaired spec to disk:', writeError instanceof Error ? writeError.message : writeError);
+    try {
+      fs.mkdirSync(path.dirname(file.path), { recursive: true });
+      fs.writeFileSync(file.path, nextContent, 'utf8');
+      const persistedContent = fs.readFileSync(file.path, 'utf8');
+      if (!persistedContent.includes(latestHealing.candidateReplacement)) {
+        writeFailure = 'The repaired locator could not be verified in the saved spec file.';
+        return file;
       }
+      appliedCount += 1;
+      return { ...file, content: nextContent };
+    } catch (writeError) {
+      writeFailure = writeError instanceof Error ? writeError.message : 'Unknown file write failure';
+      return file;
     }
-
-    return { ...file, content: nextContent };
   });
 
   if (appliedCount === 0) {
+    latestHealing.status = 'Rejected';
+    persistProjects();
     res.status(409).json({
-      error: 'The suggested locator was not found in the current generated files, so nothing was repaired. Regenerate the scripts or analyze the failure again.'
+      error: writeFailure || 'The suggested locator was not found in the current generated files, so nothing was repaired.'
     });
     return;
   }

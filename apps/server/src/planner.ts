@@ -235,7 +235,22 @@ export function generatePlannerTestCases(project: PlannerInput): TestCase[] {
 
   const sourceRequirements = uniqueRequirements.length > 0 ? uniqueRequirements : fallbackRequirements;
 
-  return sourceRequirements.map((requirement, index) => {
+  const loginRequirements = sourceRequirements.filter((item) => /log ?in|sign ?in|authentication/i.test(item));
+  const expandedRequirements = sourceRequirements.flatMap((requirement) => {
+    if (/log ?in|sign ?in|authentication/i.test(requirement)) {
+      return [
+        'User can log in with valid credentials',
+        'Invalid credentials show a validation error',
+        'Password is required before login submission'
+      ];
+    }
+    return [requirement];
+  });
+
+  const expandedUnique = Array.from(new Set(expandedRequirements.map((item) => item.trim()).filter(Boolean)));
+  const finalRequirements = expandedUnique.length > 0 ? expandedUnique : sourceRequirements;
+
+  return finalRequirements.map((requirement, index) => {
     const title = requirement.trim();
     const testCaseId = `TC${String(index + 1).padStart(3, '0')}`;
     const type = inferType(title);
