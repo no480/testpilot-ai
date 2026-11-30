@@ -3,7 +3,7 @@ services:
     runtime: node
     name: testpilot-ai-api
     plan: free
-    buildCommand: npm ci --include=dev && npm run playwright:install && npm run build:server && npm run verify:browser --workspace apps/server
+    buildCommand: npm ci --include=dev && PLAYWRIGHT_BROWSERS_PATH=/opt/render/.cache/ms-playwright npm run playwright:install && npm run build:server && PLAYWRIGHT_BROWSERS_PATH=/opt/render/.cache/ms-playwright npm run verify:browser --workspace apps/server
     startCommand: npm run start
     healthCheckPath: /api/health
     envVars:
