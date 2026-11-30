@@ -317,7 +317,12 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     project: 'TestPilot AI',
     phase: 'Full roadmap',
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    playwright: {
+      installedVersion: '1.63.0',
+      browserCache: process.env.PLAYWRIGHT_BROWSERS_PATH || 'default OS cache',
+      deploymentCommit: process.env.RENDER_GIT_COMMIT || 'unknown'
+    }
   });
 });
 
