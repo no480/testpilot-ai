@@ -3,7 +3,7 @@ services:
     runtime: node
     name: testpilot-ai-api
     plan: free
-    buildCommand: npm ci --include=dev && ./node_modules/.bin/playwright install --with-deps chromium && npm run build:server
+    buildCommand: npm ci --include=dev && npm run playwright:install && npm run build:server && npm run verify:browser --workspace apps/server
     startCommand: npm run start
     healthCheckPath: /api/health
     envVars:

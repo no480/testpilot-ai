@@ -50,6 +50,8 @@ type ExecutionResult = {
     output: string;
     executedAt: string;
     durationMs: number;
+    failureReason?: string;
+    failureCategory?: 'browser-infrastructure' | 'assertion' | 'timeout' | 'process' | null;
   }>;
 };
 
@@ -73,6 +75,7 @@ type ExecutionItem = {
   startedAt?: string;
   completedAt?: string;
   failureReason?: string;
+  failureCategory?: 'browser-infrastructure' | 'assertion' | 'timeout' | 'process' | null;
 };
 
 type ExecutionJob = {
@@ -1038,6 +1041,13 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
         const isTimedOut = Boolean(err.killed) || /TIMED OUT after 120s|Execution timed out|process timeout/i.test(baseOutput);
         const isBrowserLaunchFailure = /browserType\.launch|Executable doesn't exist|chromium_headless_shell|cannot find browser/i.test(baseOutput);
         const itemStatus = isTimedOut ? 'timed-out' : 'failed';
+        const failureCategory: 'browser-infrastructure' | 'assertion' | 'timeout' | 'process' = isBrowserLaunchFailure
+          ? 'browser-infrastructure'
+          : isTimedOut
+            ? 'timeout'
+            : /Error: expect\(|locator\.|AssertionError|toBeVisible|toHaveURL/i.test(baseOutput)
+              ? 'assertion'
+              : 'process';
         const failureReason = isBrowserLaunchFailure
           ? 'Browser launch failed. The Playwright browser executable is missing or does not match the installed package.'
           : isTimedOut
@@ -1060,6 +1070,7 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
             output: nextOutput,
             durationMs,
             completedAt: new Date().toISOString(),
+            failureCategory,
             failureReason
           } : item)
         }));
@@ -1081,7 +1092,9 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
         status: item.status,
         output: item.output || 'Test completed successfully.',
         executedAt: item.completedAt ?? new Date().toISOString(),
-        durationMs: item.durationMs ?? 0
+        durationMs: item.durationMs ?? 0,
+        failureCategory: item.failureCategory,
+        failureReason: item.failureReason
       }))
     };
 

@@ -715,6 +715,10 @@ th, td {
   background: rgba(255, 107, 107, 0.08);
 }
 
+.execution-item.failed[data-category="browser-infrastructure"] {
+  border-color: rgba(255, 180, 95, 0.55);
+}
+
 .execution-meta {
   display: flex;
   align-items: center;
@@ -743,10 +747,11 @@ th, td {
 }
 
 .execution-output-log {
-  margin-top: 0.75rem;
-  background: rgba(2, 6, 12, 0.55);
-  border-radius: 8px;
-  padding: 0.8rem;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .report-note,
@@ -760,6 +765,22 @@ th, td {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 1rem;
   margin-top: 1rem;
+}
+
+.execution-error-summary {
+  color: #ffb4b4;
+  font-weight: 600;
+}
+
+.technical-details {
+  margin-top: 0.55rem;
+}
+
+.technical-details summary {
+  cursor: pointer;
+  color: #8ac6ff;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 @media (max-width: 900px) {

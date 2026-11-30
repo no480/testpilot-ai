@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node scripts/verify-playwright-browser.mjs && node dist/index.js",
     "test": "playwright test --config playwright.config.ts",
-    "test:headed": "playwright test --config playwright.config.ts --headed"
+    "test:headed": "playwright test --config playwright.config.ts --headed",
+    "verify:browser": "node scripts/verify-playwright-browser.mjs"
   },
   "dependencies": {
     "@playwright/test": "^1.63.0",

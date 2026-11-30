@@ -43,6 +43,8 @@ export type ProjectLike = {
       output: string;
       executedAt: string;
       durationMs?: number;
+      failureReason?: string;
+      failureCategory?: 'browser-infrastructure' | 'assertion' | 'timeout' | 'process' | null;
     }>;
   } | null;
   generatedFiles?: Array<{ fileName: string; path: string; generatedAt: string }>;
@@ -205,12 +207,14 @@ export function generateProjectReport(project: ProjectLike, serverDir: string): 
         const artifactPath = latestScreenshot?.filePath ?? null;
         const screenshot = artifactPath ? toArtifactUrl(project.id, artifactPath, projectDir, serverDir) : null;
 
-        const failureReason = status === 'Timed Out'
-          ? 'The Playwright process exceeded the execution time limit.'
-          : status === 'Failed'
-            ? (/browserType\.launch|BROWSER_LAUNCH_FAILED|Executable doesn't exist/i.test(output)
-              ? 'Browser launch failed: the Chromium executable is missing or incompatible.'
-              : 'The Playwright assertion or locator failed during execution.')
+        const failureReason = latestCase?.failureCategory === 'browser-infrastructure'
+          ? latestCase.failureReason ?? 'Browser infrastructure failed before assertions ran.'
+          : status === 'Timed Out'
+            ? 'The Playwright process exceeded the execution time limit.'
+            : status === 'Failed'
+              ? (/browserType\.launch|BROWSER_LAUNCH_FAILED|Executable doesn't exist/i.test(output)
+                ? 'Browser launch failed: the Chromium executable is missing or incompatible.'
+                : 'The Playwright assertion or locator failed during execution.')
             : undefined;
 
         return {

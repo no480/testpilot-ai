@@ -58,6 +58,7 @@ type ExecutionItem = {
   startedAt?: string;
   completedAt?: string;
   failureReason?: string;
+  failureCategory?: 'browser-infrastructure' | 'assertion' | 'timeout' | 'process' | null;
 };
 
 type ReportRow = {
@@ -1736,16 +1737,39 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                   </div>
                   <div className="execution-list">
                     {executionStatus.items.map((item) => (
-                      <div key={item.id} className={`execution-item ${item.status}`}>
+                      <div key={item.id} className={`execution-item ${item.status}`} data-category={item.failureCategory ?? undefined}>
                         <div className="execution-meta">
                           <span>{item.title}</span>
                           <span className="execution-badge">{item.status}</span>
                         </div>
-                        <p>{item.output || 'Waiting for result...'}</p>
+                        {item.status === 'failed' || item.status === 'timed-out' ? (
+                          <p className="execution-error-summary">
+                            {item.failureCategory === 'browser-infrastructure'
+                              ? 'Browser infrastructure failed before the test reached assertions.'
+                              : item.failureCategory === 'assertion'
+                                ? 'Test assertion or locator failed.'
+                                : item.failureCategory === 'timeout'
+                                  ? 'The Playwright process timed out.'
+                                  : item.failureReason || 'The test process failed.'}
+                          </p>
+                        ) : (
+                          <p>{item.output || 'Waiting for result...'}</p>
+                        )}
+                        {item.output ? (
+                          <details className="technical-details">
+                            <summary>Technical Details</summary>
+                            <pre className="execution-output-log">{item.output}</pre>
+                          </details>
+                        ) : null}
                       </div>
                     ))}
                   </div>
-                  {executionStatus.output ? <pre className="execution-output-log">{executionStatus.output}</pre> : null}
+                  {executionStatus.output ? (
+                    <details className="technical-details overall-log">
+                      <summary>Technical Details — Complete Run Log</summary>
+                      <pre className="execution-output-log">{executionStatus.output}</pre>
+                    </details>
+                  ) : null}
                 </div>
               ) : null}
 
