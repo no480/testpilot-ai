@@ -1744,7 +1744,7 @@ const [selectedGeneratedFileId, setSelectedGeneratedFileId] = useState<string | 
                         </div>
                         {item.status === 'failed' || item.status === 'timed-out' ? (
                           <p className="execution-error-summary">
-                            {item.failureCategory === 'browser-infrastructure'
+                            {(item.failureCategory === 'browser-infrastructure' || /Executable doesn't exist|browserType\.launch|chromium_headless_shell/i.test(item.output))
                               ? 'Browser infrastructure failed before the test reached assertions.'
                               : item.failureCategory === 'assertion'
                                 ? 'Test assertion or locator failed.'

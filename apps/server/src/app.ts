@@ -1014,6 +1014,13 @@ app.post('/api/projects/:projectId/run-tests', async (req, res) => {
       const startTime = Date.now();
 
       try {
+        const executablePath = chromium.executablePath();
+        if (!fs.existsSync(executablePath)) {
+          throw new Error(`BROWSER_LAUNCH_FAILED: Chromium executable is missing at ${executablePath}`);
+        }
+        const browser = await chromium.launch({ headless: true });
+        await browser.close();
+
         const { stdout, stderr } = await execAsync(fileCommand, {
           cwd: resolveServerDir(),
           env: { ...process.env, BASE_URL: project.applicationUrl || 'https://example.com' },

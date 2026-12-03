@@ -686,12 +686,15 @@ th, td {
   background: rgba(8, 18, 29, 0.78);
   border: 1px solid rgba(122, 170, 255, 0.18);
   border-radius: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .execution-list {
   display: grid;
   gap: 0.7rem;
   margin-top: 0.8rem;
+  min-width: 0;
 }
 
 .execution-item {
@@ -699,6 +702,9 @@ th, td {
   background: rgba(122, 170, 255, 0.05);
   border-radius: 10px;
   padding: 0.8rem 0.85rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .execution-item.running {
@@ -747,7 +753,8 @@ th, td {
 }
 
 .execution-output-log {
-  max-height: 280px;
+  max-height: 220px;
+  max-width: 100%;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
