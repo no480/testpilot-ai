@@ -16,6 +16,10 @@ const prepareBrowser = async (): Promise<void> => {
 
   let executablePath = chromium.executablePath();
 
+  if (executablePath) {
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = executablePath;
+  }
+
   if (!fs.existsSync(executablePath)) {
     const serverDir = fs.existsSync(path.resolve(process.cwd(), 'apps/server'))
       ? path.resolve(process.cwd(), 'apps/server')

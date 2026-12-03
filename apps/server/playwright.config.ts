@@ -1,4 +1,8 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, chromium } from '@playwright/test';
+
+const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  : chromium.executablePath();
 
 export default defineConfig({
   testDir: '.',
@@ -14,12 +18,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
-    viewport: { width: 1280, height: 720 }
+    viewport: { width: 1280, height: 720 },
+    launchOptions: {
+      executablePath: chromiumExecutable
+    }
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
+      use: { ...devices['Desktop Chrome'], executablePath: chromiumExecutable }
     }
   ]
 });
