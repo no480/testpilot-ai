@@ -21,15 +21,15 @@ const prepareBrowser = async (): Promise<void> => {
   }
 
   if (!fs.existsSync(executablePath)) {
-    const serverDir = fs.existsSync(path.resolve(process.cwd(), 'apps/server'))
-      ? path.resolve(process.cwd(), 'apps/server')
-      : process.cwd();
+    const rootDir = fs.existsSync(path.resolve(process.cwd(), 'apps/server'))
+      ? process.cwd()
+      : path.resolve(process.cwd(), '../..');
     const cli = process.platform === 'win32'
-      ? path.join(serverDir, '..', '..', 'node_modules', '.bin', 'playwright.cmd')
-      : path.join(serverDir, '..', '..', 'node_modules', '.bin', 'playwright');
+      ? path.join(rootDir, 'node_modules', '.bin', 'playwright.cmd')
+      : path.join(rootDir, 'node_modules', '.bin', 'playwright');
 
-    const install = spawnSync(cli, ['install', 'chromium'], {
-      cwd: path.resolve(serverDir, '..', '..'),
+    const install = spawnSync(cli, ['install', 'chromium', 'chromium-headless-shell'], {
+      cwd: rootDir,
       env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache ?? process.env.PLAYWRIGHT_BROWSERS_PATH ?? '' },
       stdio: 'inherit'
     });
@@ -38,7 +38,8 @@ const prepareBrowser = async (): Promise<void> => {
       throw new Error(`Chromium installation failed with exit code ${install.status ?? 'unknown'}`);
     }
 
-    executablePath = chromium.executablePath();
+    executablePath = findCachedChromium(browserCache ?? '') ?? chromium.executablePath();
+    if (executablePath) process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = executablePath;
   }
 
   if (!fs.existsSync(executablePath)) {
@@ -53,6 +54,22 @@ const prepareBrowser = async (): Promise<void> => {
     playwrightExecutable: executablePath,
     chromiumLaunchVerified: true
   }));
+};
+
+const findCachedChromium = (cacheDir: string): string | null => {
+  if (!fs.existsSync(cacheDir)) return null;
+  const candidates: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(fullPath);
+      else if (/^(chrome|chrome-linux64|chrome-headless-shell)$/i.test(entry.name) || entry.name === 'chrome.exe') candidates.push(fullPath);
+    }
+  };
+  walk(cacheDir);
+  return candidates.find((candidate) => candidate.includes('chromium-') && !candidate.includes('headless_shell'))
+    ?? candidates.find((candidate) => candidate.includes('chromium-'))
+    ?? null;
 };
 
 prepareBrowser()
