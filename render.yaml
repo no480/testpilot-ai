@@ -1,11 +1,9 @@
 services:
   - type: web
-    runtime: node
+    runtime: docker
     name: testpilot-ai-api
     plan: free
-    buildCommand: npm ci --include=dev && PLAYWRIGHT_BROWSERS_PATH=/opt/render/.cache/ms-playwright npx playwright install chromium chromium-headless-shell && npm run build:server
-    startCommand: PLAYWRIGHT_BROWSERS_PATH=/opt/render/.cache/ms-playwright npx playwright install chromium chromium-headless-shell && npm run start
-    healthCheckPath: /api/health
+    dockerfilePath: ./Dockerfile
     envVars:
       - key: NODE_ENV
         value: production
